@@ -1,0 +1,418 @@
+{
+  "name": "topupku",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "prisma": "prisma generate"
+  },
+  "dependencies": {
+    "@prisma/client": "^5.0.0",
+    "argon2": "^0.30.0",
+    "axios": "^1.6.0",
+    "next": "15.0.0",
+    "react": "18.2.0",
+    "react-dom": "18.2.0",
+    "tailwindcss": "^3.4.0",
+    "zod": "^3.22.0"
+  },
+  "devDependencies": {
+    "prisma": "^5.0.0",
+    "typescript": "^5.3.0"
+  }
+}
+{
+  "compilerOptions": {
+    "target": "esnext",
+    "module": "esnext",
+    "strict": true,
+    "jsx": "preserve",
+    "moduleResolution": "node",
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./*"]
+    }
+  }
+}
+DATABASE_URL=postgresql://user:password@host:5432/topupku
+REDIS_URL=redis://default:password@host:6379
+TRIPAY_API_KEY=your_api_key
+TRIPAY_PRIVATE_KEY=your_private_key
+TRIPAY_MERCHANT_CODE=your_merchant_code
+TRIPAY_CALLBACK_URL=https://yourdomain.com/api/payment/callback
+TRIPAY_RETURN_URL=https://yourdomain.com/checkout/success
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  email     String   @unique
+  password  String
+  role      String   @default("USER")
+  createdAt DateTime @default(now())
+}
+
+model Transaction {
+  id             Int      @id @default(autoincrement())
+  invoice        String   @unique
+  customerNumber String
+  productId      Int
+  paymentMethodId Int
+  subtotal       Int
+  adminFee       Int
+  total          Int
+  status         String   @default("WAITING_PAYMENT")
+  createdAt      DateTime @default(now())
+}
+export default function HomePage() {
+  return (
+    <main className="flex flex-col items-center justify-center min-h-screen p-10">
+      <h1 className="text-4xl font-bold mb-4">Selamat Datang di TopUpKu</h1>
+      <p className="text-lg mb-6">Platform PPOB modern untuk pulsa, paket data, PLN, game, dan e-wallet.</p>
+      <a href="/checkout" className="bg-blue-600 text-white px-6 py-3 rounded-lg">Mulai Top Up</a>
+    </main>
+  );
+}
+"use client";
+
+import { useState } from "react";
+import axios from "axios";
+
+export default function CheckoutPage() {
+  const [loading, setLoading] = useState(false);
+
+  const handleCheckout = async () => {
+    setLoading(true);
+    try {
+      const res = await axios.post("/api/transaction", {
+        customerNumber: "08123456789",
+        productId: "1",
+        paymentMethodId: "1"
+      });
+      alert("Invoice: " + res.data.data.invoice);
+    } catch (err) {
+      alert("Checkout gagal");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <main className="p-10">
+      <h1 className="text-2xl font-bold mb-4">Checkout</h1>
+      <button onClick={handleCheckout} disabled={loading} className="bg-green-600 text-white px-6 py-3 rounded-lg">
+        {loading ? "Memproses..." : "Bayar Sekarang"}
+      </button>
+    </main>
+  );
+}
+"use client";
+
+import { useState } from "react";
+
+export default function AdminDashboard() {
+  const [stats] = useState({
+    salesToday: 1200000,
+    salesMonth: 25000000,
+    profit: 5000000,
+  });
+
+  return (
+    <main className="p-10">
+      <h1 className="text-3xl font-bold mb-6">Admin Dashboard</h1>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="p-6 border rounded-lg">
+          <h2 className="font-semibold">Penjualan Hari Ini</h2>
+          <p className="text-xl">Rp {stats.salesToday.toLocaleString()}</p>
+        </div>
+        <div className="p-6 border rounded-lg">
+          <h2 className="font-semibold">Penjualan Bulan Ini</h2>
+          <p className="text-xl">Rp {stats.salesMonth.toLocaleString()}</p>
+        </div>
+        <div className="p-6 border rounded-lg">
+          <h2 className="font-semibold">Keuntungan</h2>
+          <p className="text-xl">Rp {stats.profit.toLocaleString()}</p>
+        </div>
+      </div>
+      <div className="mt-10">
+        <button className="bg-blue-600 text-white px-6 py-3 rounded-lg">Tarik Dana</button>
+      </div>
+    </main>
+  );
+}
+# TopUpKu
+
+Platform PPOB modern untuk pulsa, paket data, PLN, game, dan e-wallet.  
+Dibangun dengan **Next.js 15**, **TailwindCSS**, **Prisma**, dan **PostgreSQL**.
+
+## 🚀 Fitur
+- Landing Page premium
+- Checkout flow dengan integrasi Tripay
+- Admin Dashboard untuk pantau penjualan & keuntungan
+- Role-based access (Admin/User)
+- Export laporan transaksi
+
+## ⚙️ Cara Jalankan
+1. Clone repo ini
+2. Install dependencies: `npm install`
+3. Setup `.env` sesuai contoh `.env.example`
+4. Jalankan lokal: `npm run dev`
+5. Deploy ke Vercel → website langsung online
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { TripayPaymentProvider } from "@/services/payment/TripayPaymentProvider";
+
+export async function POST(req: Request) {
+  try {
+    const body = await req.json();
+
+    // buat transaksi di database
+    const transaction = await prisma.transaction.create({
+      data: {
+        invoice: "INV-" + Date.now(),
+        customerNumber: body.customerNumber,
+        productId: parseInt(body.productId),
+        paymentMethodId: parseInt(body.paymentMethodId),
+        subtotal: 10000,
+        adminFee: 1000,
+        total: 11000,
+        status: "WAITING_PAYMENT",
+      },
+    });
+
+    // panggil Tripay
+    const provider = new TripayPaymentProvider();
+    const payment = await provider.createPayment({
+      invoice: transaction.invoice,
+      amount: transaction.total,
+      customerNumber: transaction.customerNumber,
+      method: "QRIS", // bisa diganti sesuai pilihan user
+    });
+
+    return NextResponse.json({
+      success: true,
+      data: {
+        ...transaction,
+        paymentUrl: payment.url,
+        expired: payment.expired,
+        qr: payment.qr,
+        vaNumber: payment.vaNumber,
+      },
+    });
+  } catch (error) {
+    console.error(error);
+    return NextResponse.json({ success: false, message: "Checkout gagal" }, { status: 500 });
+  }
+}
+import axios from "axios";
+import crypto from "crypto";
+
+export class TripayPaymentProvider {
+  private apiKey = process.env.TRIPAY_API_KEY!;
+  private privateKey = process.env.TRIPAY_PRIVATE_KEY!;
+  private merchantCode = process.env.TRIPAY_MERCHANT_CODE!;
+  private baseUrl = "https://tripay.co.id/api-sandbox";
+
+  async createPayment(data: {
+    invoice: string;
+    amount: number;
+    customerNumber: string;
+    method: string;
+  }) {
+    const payload = {
+      method: data.method,
+      merchant_ref: data.invoice,
+      amount: data.amount,
+      customer_name: data.customerNumber,
+      customer_email: "dummy@topupku.com",
+      customer_phone: data.customerNumber,
+      order_items: [
+        {
+          sku: "TOPUPKU",
+          name: "TopUpKu Product",
+          price: data.amount,
+          quantity: 1,
+        },
+      ],
+      callback_url: process.env.TRIPAY_CALLBACK_URL,
+      return_url: process.env.TRIPAY_RETURN_URL,
+      expired_time: Math.floor(Date.now() / 1000) + 3600,
+      signature: crypto
+        .createHmac("sha256", this.privateKey)
+        .update(this.merchantCode + data.invoice + data.amount)
+        .digest("hex"),
+    };
+
+    const res = await axios.post(`${this.baseUrl}/transaction/create`, payload, {
+      headers: { Authorization: `Bearer ${this.apiKey}` },
+    });
+
+    return {
+      url: res.data.data.payment_url,
+      expired: res.data.data.expired_time,
+      qr: res.data.data.qr_url,
+      vaNumber: res.data.data.va_number,
+    };
+  }
+}
+import { prisma } from "../lib/prisma";
+import argon2 from "argon2";
+
+async function main() {
+  const passwordHash = await argon2.hash("password123");
+
+  await prisma.user.upsert({
+    where: { email: "admin@topupku.com" },
+    update: {},
+    create: {
+      email: "admin@topupku.com",
+      password: passwordHash,
+      role: "ADMIN",
+    },
+  });
+
+  console.log("✅ Admin default berhasil dibuat: admin@topupku.com / password123");
+}
+
+main()
+  .then(() => process.exit(0))
+  .catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+"scripts": {
+  "dev": "next dev",
+  "build": "next build",
+  "start": "next start",
+  "prisma": "prisma generate",
+  "seed": "ts-node prisma/seed.ts"
+}
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
+import { getToken } from "next-auth/jwt";
+
+export async function middleware(req: NextRequest) {
+  const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
+
+  // cek apakah user mencoba akses /admin
+  if (req.nextUrl.pathname.startsWith("/admin")) {
+    if (!token || token.role !== "ADMIN") {
+      // kalau belum login atau bukan admin → redirect ke halaman login
+      return NextResponse.redirect(new URL("/login", req.url));
+    }
+  }
+
+  return NextResponse.next();
+}
+
+export const config = {
+  matcher: ["/admin/:path*"], // middleware hanya jalan di /admin
+};
+"use client";
+
+import { useState } from "react";
+import axios from "axios";
+
+export default function LoginPage() {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const handleLogin = async () => {
+    setLoading(true);
+    try {
+      const res = await axios.post("/api/auth/login", { email, password });
+      if (res.data.success) {
+        alert("Login berhasil!");
+        window.location.href = "/admin";
+      } else {
+        alert("Login gagal: " + res.data.message);
+      }
+    } catch (err) {
+      alert("Terjadi error saat login");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <main className="flex flex-col items-center justify-center min-h-screen p-10">
+      <h1 className="text-3xl font-bold mb-6">Login Admin</h1>
+      <div className="flex flex-col gap-4 w-80">
+        <input
+          type="email"
+          placeholder="Email"
+          className="border p-3 rounded-lg"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
+        <input
+          type="password"
+          placeholder="Password"
+          className="border p-3 rounded-lg"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+        <button
+          onClick={handleLogin}
+          disabled={loading}
+          className="bg-blue-600 text-white px-6 py-3 rounded-lg"
+        >
+          {loading ? "Memproses..." : "Login"}
+        </button>
+      </div>
+    </main>
+  );
+}
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import argon2 from "argon2";
+import jwt from "jsonwebtoken";
+
+export async function POST(req: Request) {
+  try {
+    const body = await req.json();
+    const user = await prisma.user.findUnique({ where: { email: body.email } });
+
+    if (!user) {
+      return NextResponse.json({ success: false, message: "User tidak ditemukan" });
+    }
+
+    const valid = await argon2.verify(user.password, body.password);
+    if (!valid) {
+      return NextResponse.json({ success: false, message: "Password salah" });
+    }
+
+    // buat token JWT
+    const token = jwt.sign(
+      { id: user.id, email: user.email, role: user.role },
+      process.env.NEXTAUTH_SECRET!,
+      { expiresIn: "1h" }
+    );
+
+    // simpan token di cookie
+    const response = NextResponse.json({ success: true });
+    response.cookies.set("token", token, {
+      httpOnly: true,
+      secure: true,
+      sameSite: "strict",
+      path: "/",
+    });
+
+    return response;
+  } catch (error) {
+    console.error(error);
+    return NextResponse.json({ success: false, message: "Login gagal" }, { status: 500 });
+  }
+}
